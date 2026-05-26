@@ -1,4 +1,4 @@
-import {Suspense} from 'react';
+import {Suspense, useEffect, useState} from 'react';
 import {Await, NavLink, useAsyncValue} from 'react-router';
 import {
   type CartViewPayload,
@@ -7,6 +7,8 @@ import {
 } from '@shopify/hydrogen';
 import type {HeaderQuery, CartApiQueryFragment} from 'storefrontapi.generated';
 import {useAside} from '~/components/Aside';
+import logoWhite from '~/assets/images/common/logo_white.png';
+import logoBlack from '~/assets/images/common/logo_black.png';
 
 interface HeaderProps {
   header: HeaderQuery;
@@ -24,18 +26,81 @@ export function Header({
   publicStoreDomain,
 }: HeaderProps) {
   const {shop, menu} = header;
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      setScrolled(window.scrollY > 10);
+    };
+    window.addEventListener('scroll', handleScroll, {passive: true});
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  const logoSrc = scrolled ? logoBlack : logoWhite;
+
   return (
-    <header className="header">
-      <NavLink prefetch="intent" to="/" style={activeLinkStyle} end>
-        <strong>{shop.name}</strong>
-      </NavLink>
-      <HeaderMenu
-        menu={menu}
-        viewport="desktop"
-        primaryDomainUrl={header.shop.primaryDomain.url}
-        publicStoreDomain={publicStoreDomain}
-      />
-      <HeaderCtas isLoggedIn={isLoggedIn} cart={cart} />
+    <header className={`header${scrolled ? ' header--scrolled' : ''}`}>
+      {/* ── Desktop layout ── */}
+      <div className="header-desktop">
+        {/* Left nav */}
+        <nav className="header-nav header-nav--left" role="navigation">
+          <NavLink className="header-nav-link" prefetch="intent" to="/collections/all">
+            Shop
+          </NavLink>
+          <NavLink className="header-nav-link" prefetch="intent" to="/pages/about">
+            About
+          </NavLink>
+          <NavLink className="header-nav-link" prefetch="intent" to="/blogs/journal">
+            Journal
+          </NavLink>
+        </nav>
+
+        {/* Centered logo */}
+        <NavLink className="header-logo" prefetch="intent" to="/" end>
+          <img
+            src={logoSrc}
+            alt={shop.name}
+            className="header-logo-img"
+          />
+        </NavLink>
+
+        {/* Right nav */}
+        <nav className="header-nav header-nav--right" role="navigation">
+          <NavLink className="header-nav-link" prefetch="intent" to="/account">
+            <Suspense fallback="Account">
+              <Await resolve={isLoggedIn} errorElement="Account">
+                {(loggedIn) => (loggedIn ? 'Account' : 'Account')}
+              </Await>
+            </Suspense>
+          </NavLink>
+          <NavLink className="header-nav-link" prefetch="intent" to="/wishlist">
+            Wishlist
+          </NavLink>
+          <CartToggle cart={cart} />
+        </nav>
+      </div>
+
+      {/* ── Mobile / Tablet layout ── */}
+      <div className="header-mobile">
+        {/* Cart icon — left */}
+        <div className="header-mobile-left">
+          <CartToggle cart={cart} isMobile />
+        </div>
+
+        {/* Logo — center */}
+        <NavLink className="header-logo header-mobile-logo" prefetch="intent" to="/" end>
+          <img
+            src={logoSrc}
+            alt={shop.name}
+            className="header-logo-img"
+          />
+        </NavLink>
+
+        {/* Hamburger — right */}
+        <div className="header-mobile-right">
+          <HeaderMenuMobileToggle />
+        </div>
+      </div>
     </header>
   );
 }
@@ -61,7 +126,7 @@ export function HeaderMenu({
           end
           onClick={close}
           prefetch="intent"
-          style={activeLinkStyle}
+          className="header-menu-item"
           to="/"
         >
           Home
@@ -70,7 +135,6 @@ export function HeaderMenu({
       {(menu || FALLBACK_HEADER_MENU).items.map((item) => {
         if (!item.url) return null;
 
-        // if the url is internal, we strip the domain
         const url =
           item.url.includes('myshopify.com') ||
           item.url.includes(publicStoreDomain) ||
@@ -84,7 +148,6 @@ export function HeaderMenu({
             key={item.id}
             onClick={close}
             prefetch="intent"
-            style={activeLinkStyle}
             to={url}
           >
             {item.title}
@@ -95,54 +158,40 @@ export function HeaderMenu({
   );
 }
 
-function HeaderCtas({
-  isLoggedIn,
-  cart,
-}: Pick<HeaderProps, 'isLoggedIn' | 'cart'>) {
-  return (
-    <nav className="header-ctas" role="navigation">
-      <HeaderMenuMobileToggle />
-      <NavLink prefetch="intent" to="/account" style={activeLinkStyle}>
-        <Suspense fallback="Sign in">
-          <Await resolve={isLoggedIn} errorElement="Sign in">
-            {(isLoggedIn) => (isLoggedIn ? 'Account' : 'Sign in')}
-          </Await>
-        </Suspense>
-      </NavLink>
-      <SearchToggle />
-      <CartToggle cart={cart} />
-    </nav>
-  );
-}
-
 function HeaderMenuMobileToggle() {
   const {open} = useAside();
   return (
     <button
       className="header-menu-mobile-toggle reset"
       onClick={() => open('mobile')}
+      aria-label="Open menu"
     >
-      <h3>☰</h3>
+      <svg
+        className="header-hamburger-icon"
+        width="22"
+        height="16"
+        viewBox="0 0 22 16"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
+      >
+        <rect width="22" height="2" rx="1" fill="currentColor" />
+        <rect y="7" width="22" height="2" rx="1" fill="currentColor" />
+        <rect y="14" width="22" height="2" rx="1" fill="currentColor" />
+      </svg>
     </button>
   );
 }
 
-function SearchToggle() {
-  const {open} = useAside();
-  return (
-    <button className="reset" onClick={() => open('search')}>
-      Search
-    </button>
-  );
-}
-
-function CartBadge({count}: {count: number}) {
+function CartBadge({count, isMobile}: {count: number; isMobile?: boolean}) {
   const {open} = useAside();
   const {publish, shop, cart, prevCart} = useAnalytics();
 
   return (
     <a
+      className={`header-cart-link${isMobile ? ' header-cart-link--mobile' : ' header-nav-link'}`}
       href="/cart"
+      aria-label={`Cart (${count} items)`}
       onClick={(e) => {
         e.preventDefault();
         open('cart');
@@ -154,25 +203,65 @@ function CartBadge({count}: {count: number}) {
         } as CartViewPayload);
       }}
     >
-      Cart <span aria-label={`(items: ${count})`}>{count}</span>
+      {/* Cart icon */}
+      <svg
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
+      >
+        <path
+          d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <line
+          x1="3"
+          y1="6"
+          x2="21"
+          y2="6"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+        <path
+          d="M16 10a4 4 0 01-8 0"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      {count > 0 && (
+        <span className="header-cart-badge" aria-label={`${count} items`}>
+          {count}
+        </span>
+      )}
     </a>
   );
 }
 
-function CartToggle({cart}: Pick<HeaderProps, 'cart'>) {
+function CartToggle({
+  cart,
+  isMobile,
+}: Pick<HeaderProps, 'cart'> & {isMobile?: boolean}) {
   return (
-    <Suspense fallback={<CartBadge count={0} />}>
+    <Suspense fallback={<CartBadge count={0} isMobile={isMobile} />}>
       <Await resolve={cart}>
-        <CartBanner />
+        <CartBanner isMobile={isMobile} />
       </Await>
     </Suspense>
   );
 }
 
-function CartBanner() {
+function CartBanner({isMobile}: {isMobile?: boolean}) {
   const originalCart = useAsyncValue() as CartApiQueryFragment | null;
   const cart = useOptimisticCart(originalCart);
-  return <CartBadge count={cart?.totalQuantity ?? 0} />;
+  return <CartBadge count={cart?.totalQuantity ?? 0} isMobile={isMobile} />;
 }
 
 const FALLBACK_HEADER_MENU = {
@@ -216,16 +305,3 @@ const FALLBACK_HEADER_MENU = {
     },
   ],
 };
-
-function activeLinkStyle({
-  isActive,
-  isPending,
-}: {
-  isActive: boolean;
-  isPending: boolean;
-}) {
-  return {
-    fontWeight: isActive ? 'bold' : undefined,
-    color: isPending ? 'grey' : 'black',
-  };
-}

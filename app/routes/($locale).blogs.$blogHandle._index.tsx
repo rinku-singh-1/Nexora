@@ -23,6 +23,63 @@ export async function loader(args: Route.LoaderArgs) {
  * Load data necessary for rendering content above the fold. This is the critical data
  * needed to render the page. If it's unavailable, the whole page should 400 or 500 error.
  */
+const MOCK_BLOG = {
+  title: 'The Journal',
+  handle: 'journal',
+  articles: {
+    nodes: [
+      {
+        id: 'mock-art-1',
+        title: 'Step Eco-Forward: The Making of Our Organic Knit Sneakers',
+        handle: 'eco-forward-knit-sneakers',
+        publishedAt: '2026-05-24T12:00:00Z',
+        blog: { handle: 'journal' },
+        tags: ['SUSTAINABILITY'],
+        image: {
+          url: 'https://images.unsplash.com/photo-1600185365483-26d7a4cc7519?q=80&w=800&auto=format&fit=crop',
+          altText: 'Organic Knit Sneaker detail',
+          width: 800,
+          height: 533
+        }
+      },
+      {
+        id: 'mock-art-2',
+        title: 'Reclaiming Waste: Transforming Marine Plastics into Premium Soles',
+        handle: 'transforming-marine-plastics',
+        publishedAt: '2026-05-18T12:00:00Z',
+        blog: { handle: 'journal' },
+        tags: ['SUSTAINABILITY'],
+        image: {
+          url: 'https://images.unsplash.com/photo-1595950653106-6c9ebd614d3a?q=80&w=800&auto=format&fit=crop',
+          altText: 'Recycled Ocean Plastic Soles',
+          width: 800,
+          height: 533
+        }
+      },
+      {
+        id: 'mock-art-3',
+        title: 'A Circular Economy: Why Recyclable Footwear Matters',
+        handle: 'circular-economy-recyclable-footwear',
+        publishedAt: '2026-05-12T12:00:00Z',
+        blog: { handle: 'journal' },
+        tags: ['SUSTAINABILITY'],
+        image: {
+          url: 'https://images.unsplash.com/photo-1608231387042-66d1773070a5?q=80&w=800&auto=format&fit=crop',
+          altText: 'Sustainable sneakers in daylight',
+          width: 800,
+          height: 533
+        }
+      }
+    ],
+    pageInfo: {
+      hasPreviousPage: false,
+      hasNextPage: false,
+      endCursor: '',
+      startCursor: ''
+    }
+  }
+};
+
 async function loadCriticalData({context, request, params}: Route.LoaderArgs) {
   const paginationVariables = getPaginationVariables(request, {
     pageBy: 4,
@@ -32,18 +89,22 @@ async function loadCriticalData({context, request, params}: Route.LoaderArgs) {
     throw new Response(`blog not found`, {status: 404});
   }
 
-  const [{blog}] = await Promise.all([
-    context.storefront.query(BLOGS_QUERY, {
+  let blog = null;
+  try {
+    const response = await context.storefront.query(BLOGS_QUERY, {
       variables: {
         blogHandle: params.blogHandle,
         ...paginationVariables,
       },
-    }),
-    // Add other queries here, so that they are loaded in parallel
-  ]);
+    });
+    blog = response.blog;
+  } catch (err) {
+    console.error('Shopify query error for blog:', err);
+  }
 
-  if (!blog?.articles) {
-    throw new Response('Not found', {status: 404});
+  // If no blog exists in Shopify yet, gracefully fall back to the beautiful mock blog
+  if (!blog || !blog.articles) {
+    return {blog: MOCK_BLOG};
   }
 
   redirectIfHandleIsLocalized(request, {handle: params.blogHandle, data: blog});
@@ -64,11 +125,27 @@ export default function Blog() {
   const {blog} = useLoaderData<typeof loader>();
   const {articles} = blog;
 
+  // Retrieve custom Blog Banner Image uploaded in Shopify Admin
+  const bannerUrl = (blog as any).bannerImage?.reference?.image?.url || null;
+
   return (
     <div className="blog">
-      <h1>{blog.title}</h1>
-      <div className="blog-grid">
-        <PaginatedResourceSection<ArticleItemFragment> connection={articles}>
+      {/* Cinematic Blog Hero Banner matching the reference image exactly */}
+      <div 
+        className="blog-hero-banner"
+        style={bannerUrl ? {backgroundImage: `url(${bannerUrl})`} : undefined}
+      >
+        <div className="blog-hero-overlay" />
+        <div className="blog-hero-content">
+          <h1 className="blog-hero-title">{blog.title}</h1>
+        </div>
+      </div>
+      <div className="blog-grid-container">
+        <h2 className="blog-section-title">From Our Journal</h2>
+        <PaginatedResourceSection<ArticleItemFragment>
+          connection={articles}
+          resourcesClassName="blog-grid"
+        >
           {({node: article, index}) => (
             <ArticleItem
               article={article}
@@ -89,11 +166,8 @@ function ArticleItem({
   article: ArticleItemFragment;
   loading?: HTMLImageElement['loading'];
 }) {
-  const publishedAt = new Intl.DateTimeFormat('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  }).format(new Date(article.publishedAt!));
+  const categoryTag = article.tags?.[0] || 'JOURNAL';
+
   return (
     <div className="blog-article" key={article.id}>
       <Link to={`/blogs/${article.blog.handle}/${article.handle}`}>
@@ -108,8 +182,11 @@ function ArticleItem({
             />
           </div>
         )}
-        <h3>{article.title}</h3>
-        <small>{publishedAt}</small>
+        <div className="blog-article-details">
+          <span className="blog-article-badge">{categoryTag}</span>
+          <h3 className="blog-article-title">{article.title}</h3>
+          <span className="blog-article-cta">Read Article</span>
+        </div>
       </Link>
     </div>
   );
@@ -128,6 +205,15 @@ const BLOGS_QUERY = `#graphql
     blog(handle: $blogHandle) {
       title
       handle
+      bannerImage: metafield(namespace: "custom", key: "blog_banner_image") {
+        reference {
+          ... on MediaImage {
+            image {
+              url
+            }
+          }
+        }
+      }
       seo {
         title
         description
@@ -168,6 +254,7 @@ const BLOGS_QUERY = `#graphql
     }
     publishedAt
     title
+    tags
     blog {
       handle
     }

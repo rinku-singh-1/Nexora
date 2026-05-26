@@ -4,6 +4,9 @@ node_modules
 /dist
 /public/build
 /.mf
-.env
 .shopify
 .react-router
+branch_structure.json
+temp_auto_push.bat
+temp_interactive_push.bat
+config.bat
